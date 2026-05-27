@@ -80,7 +80,8 @@ const BottomRightPlaceholder = styled.div({
   height: 24,
 });
 
-const storyPreviewUrl = (id: string) => `iframe.html?id=${encodeURIComponent(id)}&viewMode=story`;
+const storyPreviewUrl = (id: string) =>
+  `iframe.html?id=${encodeURIComponent(id)}&viewMode=story&freeze=finished`;
 
 export interface DetailsScreenProps {
   /** Component title or collection title shown in the toolbar. */

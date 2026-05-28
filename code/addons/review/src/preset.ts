@@ -1,7 +1,11 @@
+import { existsSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import type { Channel } from 'storybook/internal/channels';
 import type { Middleware, ServerApp } from 'storybook/internal/types';
 import type { Options } from 'storybook/internal/types';
+import sirv from 'sirv';
 
 import { EVENTS } from './constants.ts';
 import type { ReviewState } from './review-state.ts';
@@ -9,8 +13,21 @@ import { currentGitBranch } from './node/git-branch.ts';
 
 const BASELINE_PROXY_PATH = '/__review-baseline';
 const BASELINE_TARGET_ORIGIN = 'https://next--635781f3500dd2c49e189caf.chromatic.com';
+const BASELINE_STATIC_DIR = 'storybook-static';
 
 export const experimental_devServer = (app: ServerApp) => {
+  const baselineStaticDir = resolve(process.cwd(), BASELINE_STATIC_DIR);
+  const hasLocalBaseline =
+    existsSync(baselineStaticDir) && statSync(baselineStaticDir).isDirectory();
+
+  if (hasLocalBaseline) {
+    app.use(
+      BASELINE_PROXY_PATH,
+      sirv(baselineStaticDir, { dev: true, etag: true, extensions: [] }) as unknown as Middleware
+    );
+    return app;
+  }
+
   const proxyRequest = createProxyMiddleware({
     target: BASELINE_TARGET_ORIGIN,
     changeOrigin: true,

@@ -1,13 +1,12 @@
-import React, { type FC, type ReactNode, useEffect, useMemo, useState } from 'react';
+import React, { type FC, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
-import { Button, Collapsible, TabsView } from 'storybook/internal/components';
+import { Button, Collapsible } from 'storybook/internal/components';
 import { styled } from 'storybook/theming';
 
 import {
   ChevronSmallDownIcon,
   CollapseIcon,
   ExpandAltIcon,
-  FilterIcon,
   SearchIcon,
   StorybookIcon,
 } from '@storybook/icons';
@@ -18,8 +17,8 @@ import { buildReviewChangesDetailHref, type ReviewTab } from '../review-navigati
 import type { ReviewCollection, ReviewState } from '../review-state.ts';
 
 // A definite height (not `minHeight`) is what makes the page scrollable:
-// the inner flex chain — Body → TabsView → TabPanel — needs a bounded height
-// to resolve against so the TabsView's own ScrollArea can take over
+// the inner flex chain — Body → TabPanels → TabPanelBody — needs a bounded
+// height to resolve against so the panel content can take over
 // scrolling. `minHeight: 100vh` left the page free to grow taller than its
 // container with nothing scrollable — hence the "can't scroll" bug. `100dvh`
 // (matching DetailsScreen) fills the manager's page cell and also works in
@@ -91,13 +90,44 @@ const BranchCode = styled.code(({ theme }) => ({
   fontSize: theme.typography.size.s1,
 }));
 
-const Body = styled.div(({ theme }) => ({
+const Body = styled.div({
+  flex: 1,
+  minHeight: 0,
+  display: 'flex',
+  flexDirection: 'column',
+});
+
+const TabHeader = styled.div(({ theme }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  borderBottom: `1px solid ${theme.appBorderColor}`,
+  minHeight: 40,
+}));
+const TabButton = styled.button<{ $selected: boolean }>(({ theme, $selected }) => ({
+  appearance: 'none',
+  border: 0,
+  borderBottom: `3px solid ${$selected ? theme.barSelectedColor : 'transparent'}`,
+  background: 'transparent',
+  color: $selected ? theme.barSelectedColor : theme.barTextColor,
+  cursor: 'pointer',
+  fontSize: 13,
+  fontWeight: 700,
+  height: 40,
+  padding: '0 15px',
+  '&:hover': {
+    color: $selected ? theme.barSelectedColor : theme.barHoverColor,
+  },
+  '&:focus-visible': {
+    outline: '0 none',
+    boxShadow: `inset 0 0 0 2px ${theme.barSelectedColor}`,
+  },
+}));
+const TabPanels = styled.div(({ theme }) => ({
   flex: 1,
   minHeight: 0,
   background: theme.background.app,
+  overflow: 'auto',
 }));
-
-const TabPanelBody = styled.div({});
 
 // Compact search row — the search field shares the row with optional
 // trailing controls (e.g. the Components tab change-filter toggle).
@@ -143,6 +173,13 @@ const SearchInput = styled.input(({ theme }) => ({
     color: theme.textMutedColor,
     opacity: 1,
   },
+  '&::-ms-clear': {
+    display: 'none',
+  },
+  '&::-webkit-search-decoration, &::-webkit-search-cancel-button, &::-webkit-search-results-button, &::-webkit-search-results-decoration':
+    {
+      display: 'none',
+    },
 }));
 
 const SearchIconWrap = styled.span(({ theme }) => ({
@@ -151,29 +188,6 @@ const SearchIconWrap = styled.span(({ theme }) => ({
   justifyContent: 'center',
   color: theme.textMutedColor,
   width: 22,
-}));
-
-const ToggleGroup = styled.div({
-  display: 'flex',
-  alignItems: 'center',
-  gap: 4,
-  flexShrink: 0,
-});
-
-// State-only toggle (no filtering logic wired yet): selecting one option
-// deselects the other.
-const FilterToggle = styled.button<{ $selected: boolean }>(({ theme, $selected }) => ({
-  appearance: 'none',
-  cursor: 'pointer',
-  border: `1px solid ${$selected ? theme.color.secondary : 'transparent'}`,
-  borderRadius: theme.appBorderRadius + 2,
-  padding: '5px 10px',
-  fontFamily: theme.typography.fonts.base,
-  fontSize: theme.typography.size.s1,
-  fontWeight: 700,
-  whiteSpace: 'nowrap',
-  background: $selected ? `${theme.color.secondary}1A` : 'transparent',
-  color: $selected ? theme.color.secondary : theme.textMutedColor,
 }));
 
 const CollectionList = styled.div({
@@ -223,10 +237,9 @@ const CollectionControls = styled.div({
   flexShrink: 0,
 });
 
-const ToggleChevronIcon = styled(ChevronSmallDownIcon)<{ $expanded: boolean }>(({ $expanded }) => ({
-  transform: `rotate(${$expanded ? -180 : 0}deg)`,
+const ToggleChevronIcon = styled(ChevronSmallDownIcon)({
   transition: 'transform 160ms ease',
-}));
+});
 
 const CollectionHeadText = styled.div({
   display: 'flex',
@@ -258,8 +271,6 @@ const NoResults = styled.div(({ theme }) => ({
   padding: 16,
   fontSize: 14,
 }));
-
-type ChangeFilter = 'all' | 'agent';
 
 // Renders a component title ("Components/Button") as a path with the leading
 // group segments dimmed and the component name emphasised.
@@ -351,7 +362,9 @@ const CollectionsTab: FC<{
                         onToggleCollection(index);
                       }}
                     >
-                      <ToggleChevronIcon $expanded={isExpanded} />
+                      <ToggleChevronIcon
+                        style={{ transform: `rotate(${isExpanded ? -180 : 0}deg)` }}
+                      />
                     </Button>
                   </CollectionControls>
                 </CollectionHead>
@@ -440,7 +453,9 @@ const ComponentsTab: FC<{
                         onToggleComponent(group.componentId);
                       }}
                     >
-                      <ToggleChevronIcon $expanded={isExpanded} />
+                      <ToggleChevronIcon
+                        style={{ transform: `rotate(${isExpanded ? -180 : 0}deg)` }}
+                      />
                     </Button>
                   </CollectionControls>
                 </CollectionHead>
@@ -479,13 +494,11 @@ const SearchBox: FC<{ value: string; onChange: (value: string) => void }> = ({
     </SearchIconWrap>
     <SearchInput
       type="search"
+      aria-label="Find stories"
       placeholder="Find stories"
       value={value}
       onChange={(event) => onChange(event.target.value)}
     />
-    <Button variant="ghost" size="small" padding="small" ariaLabel="Filter stories">
-      <FilterIcon />
-    </Button>
   </SearchField>
 );
 
@@ -506,7 +519,15 @@ export const SummaryScreen: FC<SummaryScreenProps> = ({
   const [expandedCollections, setExpandedCollections] = useState<Set<number>>(new Set());
   const [expandedComponents, setExpandedComponents] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
-  const [changeFilter, setChangeFilter] = useState<ChangeFilter>('agent');
+  const tabOrder: [ReviewTab, ReviewTab] = ['collections', 'components'];
+  const tabRefs = useRef<Record<ReviewTab, HTMLButtonElement | null>>({
+    collections: null,
+    components: null,
+  });
+  const collectionsTabId = 'review-tab-collections';
+  const componentsTabId = 'review-tab-components';
+  const collectionsPanelId = 'review-tabpanel-collections';
+  const componentsPanelId = 'review-tabpanel-components';
   const storybookRootHref = useMemo(() => {
     const rootUrl = new URL(window.location.href);
     rootUrl.searchParams.delete('path');
@@ -534,6 +555,39 @@ export const SummaryScreen: FC<SummaryScreenProps> = ({
   const areAllComponentsExpanded = componentIds.every((componentId) =>
     expandedComponents.has(componentId)
   );
+  const moveTabFocus = (nextTab: ReviewTab) => {
+    setTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  };
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    currentTab: ReviewTab
+  ) => {
+    const currentIndex = tabOrder.indexOf(currentTab);
+    let nextTab: ReviewTab | null = null;
+
+    switch (event.key) {
+      case 'ArrowLeft':
+        nextTab = tabOrder[(currentIndex - 1 + tabOrder.length) % tabOrder.length];
+        break;
+      case 'ArrowRight':
+        nextTab = tabOrder[(currentIndex + 1) % tabOrder.length];
+        break;
+      case 'Home':
+        nextTab = tabOrder[0];
+        break;
+      case 'End':
+        nextTab = tabOrder[tabOrder.length - 1];
+        break;
+      default:
+        break;
+    }
+
+    if (nextTab) {
+      event.preventDefault();
+      moveTabFocus(nextTab);
+    }
+  };
 
   return (
     <Page>
@@ -556,129 +610,138 @@ export const SummaryScreen: FC<SummaryScreenProps> = ({
       </Header>
 
       <Body>
-        <TabsView
-          selected={tab}
-          onSelectionChange={(key) => setTab(key as ReviewTab)}
-          panelProps={{ renderAllChildren: true }}
-          tabs={[
-            {
-              id: 'collections',
-              title: 'Collections',
-              children: (
-                <TabPanelBody>
-                  <SearchRow>
-                    <SearchBox value={search} onChange={setSearch} />
-                    <SearchActions>
-                      <Button
-                        variant="ghost"
-                        size="small"
-                        padding="small"
-                        ariaLabel={
-                          areAllCollectionsExpanded
-                            ? 'Collapse all collections'
-                            : 'Expand all collections'
-                        }
-                        onClick={() => {
-                          setExpandedCollections(
-                            areAllCollectionsExpanded
-                              ? new Set()
-                              : new Set(state.collections.map((_, index) => index))
-                          );
-                        }}
-                      >
-                        {areAllCollectionsExpanded ? <CollapseIcon /> : <ExpandAltIcon />}
-                      </Button>
-                    </SearchActions>
-                  </SearchRow>
-                  <CollectionsTab
-                    collections={state.collections}
-                    expanded={expandedCollections}
-                    query={search}
-                    activeTab={tab}
-                    storyInfo={storyInfo}
-                    onToggleCollection={(index) => {
-                      setExpandedCollections((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(index)) {
-                          next.delete(index);
-                        } else {
-                          next.add(index);
-                        }
-                        return next;
-                      });
-                    }}
-                  />
-                </TabPanelBody>
-              ),
-            },
-            {
-              id: 'components',
-              title: 'Components',
-              children: (
-                <TabPanelBody>
-                  <SearchRow>
-                    <SearchBox value={search} onChange={setSearch} />
-                    <SearchActions>
-                      <Button
-                        variant="ghost"
-                        size="small"
-                        padding="small"
-                        ariaLabel={
-                          areAllComponentsExpanded
-                            ? 'Collapse all components'
-                            : 'Expand all components'
-                        }
-                        onClick={() => {
-                          setExpandedComponents(
-                            areAllComponentsExpanded ? new Set() : new Set(componentIds)
-                          );
-                        }}
-                      >
-                        {areAllComponentsExpanded ? <CollapseIcon /> : <ExpandAltIcon />}
-                      </Button>
-                      <ToggleGroup>
-                        <FilterToggle
-                          type="button"
-                          $selected={changeFilter === 'all'}
-                          aria-pressed={changeFilter === 'all'}
-                          onClick={() => setChangeFilter('all')}
-                        >
-                          Show all changes
-                        </FilterToggle>
-                        <FilterToggle
-                          type="button"
-                          $selected={changeFilter === 'agent'}
-                          aria-pressed={changeFilter === 'agent'}
-                          onClick={() => setChangeFilter('agent')}
-                        >
-                          Agent filtered
-                        </FilterToggle>
-                      </ToggleGroup>
-                    </SearchActions>
-                  </SearchRow>
-                  <ComponentsTab
-                    collections={state.collections}
-                    storyInfo={storyInfo}
-                    expanded={expandedComponents}
-                    query={search}
-                    activeTab={tab}
-                    onToggleComponent={(componentId) => {
-                      setExpandedComponents((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(componentId)) {
-                          next.delete(componentId);
-                        } else {
-                          next.add(componentId);
-                        }
-                        return next;
-                      });
-                    }}
-                  />
-                </TabPanelBody>
-              ),
-            },
-          ]}
-        />
+        <TabHeader role="tablist" aria-label="Review tabs">
+          <TabButton
+            id={collectionsTabId}
+            type="button"
+            role="tab"
+            ref={(element) => {
+              tabRefs.current.collections = element;
+            }}
+            $selected={tab === 'collections'}
+            aria-selected={tab === 'collections'}
+            aria-controls={collectionsPanelId}
+            tabIndex={tab === 'collections' ? 0 : -1}
+            onClick={() => setTab('collections')}
+            onKeyDown={(event) => handleTabKeyDown(event, 'collections')}
+          >
+            Collections
+          </TabButton>
+          <TabButton
+            id={componentsTabId}
+            type="button"
+            role="tab"
+            ref={(element) => {
+              tabRefs.current.components = element;
+            }}
+            $selected={tab === 'components'}
+            aria-selected={tab === 'components'}
+            aria-controls={componentsPanelId}
+            tabIndex={tab === 'components' ? 0 : -1}
+            onClick={() => setTab('components')}
+            onKeyDown={(event) => handleTabKeyDown(event, 'components')}
+          >
+            Components
+          </TabButton>
+        </TabHeader>
+
+        <TabPanels>
+          <div
+            id={collectionsPanelId}
+            role="tabpanel"
+            aria-labelledby={collectionsTabId}
+            hidden={tab !== 'collections'}
+          >
+            <SearchRow>
+              <SearchBox value={search} onChange={setSearch} />
+              <SearchActions>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  padding="small"
+                  ariaLabel={
+                    areAllCollectionsExpanded
+                      ? 'Collapse all collections'
+                      : 'Expand all collections'
+                  }
+                  onClick={() => {
+                    setExpandedCollections(
+                      areAllCollectionsExpanded
+                        ? new Set()
+                        : new Set(state.collections.map((_, index) => index))
+                    );
+                  }}
+                >
+                  {areAllCollectionsExpanded ? <CollapseIcon /> : <ExpandAltIcon />}
+                </Button>
+              </SearchActions>
+            </SearchRow>
+            <CollectionsTab
+              collections={state.collections}
+              expanded={expandedCollections}
+              query={search}
+              activeTab={tab}
+              storyInfo={storyInfo}
+              onToggleCollection={(index) => {
+                setExpandedCollections((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(index)) {
+                    next.delete(index);
+                  } else {
+                    next.add(index);
+                  }
+                  return next;
+                });
+              }}
+            />
+          </div>
+
+          <div
+            id={componentsPanelId}
+            role="tabpanel"
+            aria-labelledby={componentsTabId}
+            hidden={tab !== 'components'}
+          >
+            <SearchRow>
+              <SearchBox value={search} onChange={setSearch} />
+              <SearchActions>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  padding="small"
+                  ariaLabel={
+                    areAllComponentsExpanded ? 'Collapse all components' : 'Expand all components'
+                  }
+                  onClick={() => {
+                    setExpandedComponents(
+                      areAllComponentsExpanded ? new Set() : new Set(componentIds)
+                    );
+                  }}
+                >
+                  {areAllComponentsExpanded ? <CollapseIcon /> : <ExpandAltIcon />}
+                </Button>
+              </SearchActions>
+            </SearchRow>
+            <ComponentsTab
+              collections={state.collections}
+              storyInfo={storyInfo}
+              expanded={expandedComponents}
+              query={search}
+              activeTab={tab}
+              onToggleComponent={(componentId) => {
+                setExpandedComponents((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(componentId)) {
+                    next.delete(componentId);
+                  } else {
+                    next.add(componentId);
+                  }
+                  return next;
+                });
+              }}
+            />
+          </div>
+        </TabPanels>
       </Body>
     </Page>
   );
